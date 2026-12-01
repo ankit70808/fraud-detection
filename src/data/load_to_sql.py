@@ -17,7 +17,7 @@ PREDICTION_PATH = BASE_DIR / "data/predictions/test_predictions.csv"
 
 SQL_SERVER = os.getenv(
     "SQL_SERVER",
-    r".\SQLEXPRESS"
+    r"LAPTOP-EEJRKOIP\SQLEXPRESS01"
 )
 
 SQL_DATABASE = os.getenv(
