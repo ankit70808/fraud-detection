@@ -3,6 +3,8 @@ numpy
 matplotlib
 seaborn
 scikit-learn
+imbalanced-learn
+xgboost
 joblib
 pytest
 sqlalchemy

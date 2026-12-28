@@ -1,92 +1,37 @@
 USE CatchTheFraudDB;
+GO
 
+-- Query 5: the 5 V columns where the mean of fraud and genuine transactions is most different
 
-WITH FeatureData AS (
-
+WITH all_values AS (
     SELECT
-
-        v.feature_name,
-
-        v.feature_value,
-
-        c.Class
-
+        c.Class,
+        f.feature_name,
+        f.feature_value
     FROM dbo.cc c
-
-    CROSS APPLY (
-
-        VALUES
-
-        ('V1', CAST(c.V1 AS FLOAT)),
-        ('V2', CAST(c.V2 AS FLOAT)),
-        ('V3', CAST(c.V3 AS FLOAT)),
-        ('V4', CAST(c.V4 AS FLOAT)),
-        ('V5', CAST(c.V5 AS FLOAT)),
-        ('V6', CAST(c.V6 AS FLOAT)),
-        ('V7', CAST(c.V7 AS FLOAT)),
-        ('V8', CAST(c.V8 AS FLOAT)),
-        ('V9', CAST(c.V9 AS FLOAT)),
-        ('V10', CAST(c.V10 AS FLOAT)),
-        ('V11', CAST(c.V11 AS FLOAT)),
-        ('V12', CAST(c.V12 AS FLOAT)),
-        ('V13', CAST(c.V13 AS FLOAT)),
-        ('V14', CAST(c.V14 AS FLOAT)),
-        ('V15', CAST(c.V15 AS FLOAT)),
-        ('V16', CAST(c.V16 AS FLOAT)),
-        ('V17', CAST(c.V17 AS FLOAT)),
-        ('V18', CAST(c.V18 AS FLOAT)),
-        ('V19', CAST(c.V19 AS FLOAT)),
-        ('V20', CAST(c.V20 AS FLOAT)),
-        ('V21', CAST(c.V21 AS FLOAT)),
-        ('V22', CAST(c.V22 AS FLOAT)),
-        ('V23', CAST(c.V23 AS FLOAT)),
-        ('V24', CAST(c.V24 AS FLOAT)),
-        ('V25', CAST(c.V25 AS FLOAT)),
-        ('V26', CAST(c.V26 AS FLOAT)),
-        ('V27', CAST(c.V27 AS FLOAT)),
-        ('V28', CAST(c.V28 AS FLOAT))
-
-    ) v(feature_name, feature_value)
-
+    CROSS APPLY (VALUES
+        ('V1', c.V1), ('V2', c.V2), ('V3', c.V3), ('V4', c.V4), ('V5', c.V5),
+        ('V6', c.V6), ('V7', c.V7), ('V8', c.V8), ('V9', c.V9), ('V10', c.V10),
+        ('V11', c.V11), ('V12', c.V12), ('V13', c.V13), ('V14', c.V14), ('V15', c.V15),
+        ('V16', c.V16), ('V17', c.V17), ('V18', c.V18), ('V19', c.V19), ('V20', c.V20),
+        ('V21', c.V21), ('V22', c.V22), ('V23', c.V23), ('V24', c.V24), ('V25', c.V25),
+        ('V26', c.V26), ('V27', c.V27), ('V28', c.V28)
+    ) AS f(feature_name, feature_value)
 ),
 
-FeatureMeans AS (
-
+mean_by_class AS (
     SELECT
-
         feature_name,
-
-        AVG(
-            CASE
-                WHEN Class = 0 THEN feature_value
-            END
-        ) AS Genuine_Mean,
-
-        AVG(
-            CASE
-                WHEN Class = 1 THEN feature_value
-            END
-        ) AS Fraud_Mean
-
-    FROM FeatureData
-
+        AVG(CASE WHEN Class = 1 THEN feature_value END) AS fraud_mean,
+        AVG(CASE WHEN Class = 0 THEN feature_value END) AS genuine_mean
+    FROM all_values
     GROUP BY feature_name
-
 )
 
-
 SELECT TOP 5
-
     feature_name,
-
-    Genuine_Mean,
-
-    Fraud_Mean,
-
-    ABS(
-        Fraud_Mean - Genuine_Mean
-    ) AS Absolute_Mean_Difference
-
-FROM FeatureMeans
-
-ORDER BY Absolute_Mean_Difference DESC;
+    fraud_mean,
+    genuine_mean,
+    ABS(fraud_mean - genuine_mean) AS absolute_difference
+FROM mean_by_class
+ORDER BY absolute_difference DESC;

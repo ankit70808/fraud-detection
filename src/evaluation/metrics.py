@@ -1,107 +1,43 @@
 import numpy as np
 
-from sklearn.metrics import (
-    average_precision_score,
-    roc_auc_score,
-    precision_recall_curve
-)
+from sklearn.metrics import average_precision_score
+from sklearn.metrics import precision_recall_curve
 
 
-def calculate_ranking_metrics(y_true, scores):
+def recall_at_precision(y_true, scores, min_precision):
+    precision, recall, thresholds = precision_recall_curve(y_true, scores)
 
-    ap = average_precision_score(
-        y_true,
-        scores
-    )
+    # precision and recall have one extra value at the end, so it is removed
+    precision = precision[:-1]
+    recall = recall[:-1]
 
-    roc = roc_auc_score(
-        y_true,
-        scores
-    )
+    good_points = precision >= min_precision
 
-    return {
-        "Average_Precision": ap,
-        "ROC_AUC": roc
-    }
+    if good_points.sum() > 0:
+        return recall[good_points].max()
+    else:
+        return 0
 
 
-def bootstrap_ap_ci(
-    y_true,
-    scores,
-    n_iterations=1000,
-    random_state=42
-):
+def bootstrap_ap_ci(y_true, scores, n_bootstrap, random_state):
+    # test rows are picked again and again with replacement and AP is calculated each time
+    y_true = np.asarray(y_true)
+    scores = np.asarray(scores)
 
-    y_true = np.array(y_true)
-    scores = np.array(scores)
+    rng = np.random.RandomState(random_state)
+    n_rows = len(y_true)
+    ap_list = []
 
-    rng = np.random.default_rng(random_state)
+    for i in range(n_bootstrap):
+        index = rng.randint(0, n_rows, n_rows)
 
-    ap_values = []
-
-    for i in range(n_iterations):
-
-        sample_indices = rng.choice(
-            len(y_true),
-            size=len(y_true),
-            replace=True
-        )
-
-        sample_y = y_true[sample_indices]
-        sample_scores = scores[sample_indices]
-
-        if len(np.unique(sample_y)) < 2:
+        # a sample without any fraud cannot give AP
+        if y_true[index].sum() == 0:
             continue
 
-        ap = average_precision_score(
-            sample_y,
-            sample_scores
-        )
+        ap_list.append(average_precision_score(y_true[index], scores[index]))
 
-        ap_values.append(ap)
+    ci_low = np.percentile(ap_list, 2.5)
+    ci_high = np.percentile(ap_list, 97.5)
 
-    if len(ap_values) == 0:
-        raise ValueError(
-            "Bootstrap failed. No valid samples found."
-        )
-
-    lower_limit = np.percentile(
-        ap_values,
-        2.5
-    )
-
-    upper_limit = np.percentile(
-        ap_values,
-        97.5
-    )
-
-    return lower_limit, upper_limit
-
-
-def recall_at_min_precision(
-    y_true,
-    scores,
-    min_precision=0.90
-):
-
-    precision, recall, thresholds = precision_recall_curve(
-        y_true,
-        scores
-    )
-
-    valid_positions = np.where(
-        precision[:-1] >= min_precision
-    )[0]
-
-    if len(valid_positions) == 0:
-        return None
-
-    best_position = valid_positions[
-        np.argmax(recall[:-1][valid_positions])
-    ]
-
-    return {
-        "Threshold": thresholds[best_position],
-        "Precision": precision[best_position],
-        "Recall": recall[best_position]
-    }
+    return ci_low, ci_high

@@ -1,178 +1,117 @@
-import os
+import json
 import pandas as pd
 import pyodbc
-
-from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-CLEAN_DATA_PATH = BASE_DIR / "data/processed/creditcard_clean.csv"
-
-PREDICTION_PATH = BASE_DIR / "data/predictions/test_predictions.csv"
+from src import config
+from src.data.preprocessing import load_raw_data
 
 
-SQL_SERVER = os.getenv(
-    "SQL_SERVER",
-    r"LAPTOP-EEJRKOIP\SQLEXPRESS01"
-)
+def read_files():
+    prediction_path = config.REPORT_FOLDER / "cc_pred.csv"
+    info_path = config.MODEL_FOLDER / "model_info.json"
 
-SQL_DATABASE = os.getenv(
-    "SQL_DATABASE",
-    "CatchTheFraudDB"
-)
+    if not prediction_path.exists() or not info_path.exists():
+        raise FileNotFoundError("cc_pred.csv or model_info.json not found. Run train.py first.")
 
-ODBC_DRIVER = os.getenv(
-    "ODBC_DRIVER",
-    "ODBC Driver 18 for SQL Server"
-)
+    # all 284,807 rows, with row_number and is_duplicate
+    cc_df = load_raw_data()
+
+    pred_df = pd.read_csv(prediction_path)
+
+    with open(info_path) as file:
+        model_info = json.load(file)
+
+    info_df = pd.DataFrame([{
+        "model_name": model_info["model_name"],
+        "strategy": model_info["strategy"],
+        "review_cost": model_info["review_cost"],
+        "threshold": model_info["threshold"]
+    }])
+
+    return cc_df, pred_df, info_df
+
+
+def check_data(cc_df, pred_df):
+    # every prediction must belong to a row of cc
+    not_in_cc = ~pred_df["row_number"].isin(cc_df["row_number"])
+    if not_in_cc.sum() > 0:
+        raise ValueError("Some rows of cc_pred are not present in cc.")
+
+    # predictions are only made for cleaned data, so no duplicate row should be there
+    duplicate_numbers = cc_df.loc[cc_df["is_duplicate"] == 1, "row_number"]
+    if pred_df["row_number"].isin(duplicate_numbers).sum() > 0:
+        raise ValueError("cc_pred contains rows that are marked as duplicate in cc.")
 
 
 def create_database_connection():
-
     available_drivers = pyodbc.drivers()
 
-    if ODBC_DRIVER not in available_drivers:
-
-        raise RuntimeError(
-            f"{ODBC_DRIVER} is not installed. "
-            f"Available drivers: {available_drivers}"
-        )
+    if config.ODBC_DRIVER not in available_drivers:
+        raise RuntimeError(config.ODBC_DRIVER + " is not installed. Available drivers: " + str(available_drivers))
 
     connection_string = (
-        f"DRIVER={{{ODBC_DRIVER}}};"
-        f"SERVER={SQL_SERVER};"
-        f"DATABASE={SQL_DATABASE};"
+        "DRIVER={" + config.ODBC_DRIVER + "};"
+        "SERVER=" + config.SQL_SERVER + ";"
+        "DATABASE=" + config.SQL_DATABASE + ";"
         "Trusted_Connection=yes;"
         "TrustServerCertificate=yes;"
     )
 
-    connection_url = URL.create(
-        "mssql+pyodbc",
-        query={
-            "odbc_connect": connection_string
-        }
-    )
+    connection_url = URL.create("mssql+pyodbc", query={"odbc_connect": connection_string})
 
-    engine = create_engine(
-        connection_url,
-        fast_executemany=True,
-        pool_pre_ping=True
-    )
-
-    return engine
+    return create_engine(connection_url, fast_executemany=True)
 
 
-def test_connection(engine):
+def check_tables(connection):
+    for table_name in ["cc", "cc_pred", "model_info"]:
+        table_id = connection.execute(text("SELECT OBJECT_ID('dbo." + table_name + "', 'U')")).scalar()
+        if table_id is None:
+            raise RuntimeError("Table " + table_name + " not found. Run sql/create_tables.sql first.")
 
-    with engine.connect() as connection:
-
-        result = connection.execute(
-            text("SELECT DB_NAME()")
-        )
-
-        database_name = result.scalar()
-
-        print("Successfully connected to SQL Server.")
-
-        print("Connected Database:", database_name)
+    # old version of the cc table did not have this column
+    column_length = connection.execute(text("SELECT COL_LENGTH('dbo.cc', 'is_duplicate')")).scalar()
+    if column_length is None:
+        raise RuntimeError("Table cc has the old structure. Run sql/create_tables.sql again.")
 
 
-def load_data_to_sql():
+def upload_data(connection, cc_df, pred_df, info_df):
+    # cc_pred has a foreign key to cc, so it is deleted first and loaded last
+    connection.execute(text("DELETE FROM dbo.cc_pred"))
+    connection.execute(text("DELETE FROM dbo.cc"))
+    connection.execute(text("DELETE FROM dbo.model_info"))
 
-    if not CLEAN_DATA_PATH.exists():
-        raise FileNotFoundError(
-            "Cleaned dataset not found. Run train.py first."
-        )
+    cc_df.to_sql("cc", connection, schema="dbo", if_exists="append", index=False, chunksize=5000)
+    print("cc uploaded:", len(cc_df), "rows")
 
-    if not PREDICTION_PATH.exists():
-        raise FileNotFoundError(
-            "Prediction file not found. Run train.py first."
-        )
+    pred_df.to_sql("cc_pred", connection, schema="dbo", if_exists="append", index=False, chunksize=5000)
+    print("cc_pred uploaded:", len(pred_df), "rows")
 
-    cc_df = pd.read_csv(CLEAN_DATA_PATH)
+    info_df.to_sql("model_info", connection, schema="dbo", if_exists="append", index=False)
+    print("model_info uploaded")
 
-    pred_df = pd.read_csv(PREDICTION_PATH)
 
-    print("Cleaned Dataset Shape:", cc_df.shape)
+def main():
+    cc_df, pred_df, info_df = read_files()
+    check_data(cc_df, pred_df)
 
-    print("Prediction Dataset Shape:", pred_df.shape)
+    print("cc:", cc_df.shape, "| duplicates flagged:", cc_df["is_duplicate"].sum())
+    print("cc_pred:", pred_df.shape)
 
     engine = create_database_connection()
 
     try:
-
-        test_connection(engine)
-
-        with engine.connect() as connection:
-
-            cc_exists = connection.execute(
-                text(
-                    "SELECT OBJECT_ID('dbo.cc', 'U')"
-                )
-            ).scalar()
-
-            pred_exists = connection.execute(
-                text(
-                    "SELECT OBJECT_ID('dbo.cc_pred', 'U')"
-                )
-            ).scalar()
-
-        if cc_exists is None or pred_exists is None:
-
-            raise RuntimeError(
-                "SQL tables not found. "
-                "Run sql/01_create_tables.sql first."
-            )
-
         with engine.begin() as connection:
+            check_tables(connection)
+            upload_data(connection, cc_df, pred_df, info_df)
 
-            connection.execute(
-                text("DELETE FROM dbo.cc_pred")
-            )
-
-            connection.execute(
-                text("DELETE FROM dbo.cc")
-            )
-
-            cc_df.to_sql(
-                name="cc",
-                con=connection,
-                schema="dbo",
-                if_exists="append",
-                index=False,
-                chunksize=5000
-            )
-
-            print("Transaction data uploaded.")
-
-            pred_df.to_sql(
-                name="cc_pred",
-                con=connection,
-                schema="dbo",
-                if_exists="append",
-                index=False,
-                chunksize=5000
-            )
-
-            print("Prediction data uploaded.")
-
-        print("\nData loading completed successfully.")
-
-    except Exception as error:
-
-        print("Database loading failed:", error)
-
-        raise
+        print("Data loading completed. Now run sql/data_checks.sql in SSMS.")
 
     finally:
-
         engine.dispose()
 
 
 if __name__ == "__main__":
-
-    load_data_to_sql()
+    main()

@@ -1,113 +1,47 @@
+import argparse
 import json
 import joblib
 import pandas as pd
 
-from pathlib import Path
-
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-MODEL_PATH = BASE_DIR / "models/final_model.joblib"
-
-METADATA_PATH = BASE_DIR / "models/model_metadata.json"
+from src import config
 
 
 def score_transactions(input_path, output_path):
+    model = joblib.load(config.MODEL_FOLDER / "final_model.joblib")
+    scaler = joblib.load(config.MODEL_FOLDER / "final_scaler.joblib")
 
-    input_path = Path(input_path)
-    output_path = Path(output_path)
+    with open(config.MODEL_FOLDER / "model_info.json") as file:
+        model_info = json.load(file)
 
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            "Trained model not found. Run train.py first."
-        )
+    feature_columns = model_info["feature_columns"]
+    threshold = model_info["threshold"]
 
-    if not METADATA_PATH.exists():
-        raise FileNotFoundError(
-            "Model metadata not found."
-        )
+    df = pd.read_csv(input_path)
 
-    if not input_path.exists():
-        raise FileNotFoundError(
-            f"Input data not found: {input_path}"
-        )
+    # all feature columns (including Time) must be present in the file
+    missing_columns = []
+    for column in feature_columns:
+        if column not in df.columns:
+            missing_columns.append(column)
 
-    model = joblib.load(MODEL_PATH)
+    if len(missing_columns) > 0:
+        raise ValueError("These columns are missing in the input file: " + str(missing_columns))
 
-    with open(METADATA_PATH, "r") as file:
-        metadata = json.load(file)
+    X_scaled = scaler.transform(df[feature_columns])
+    df["score"] = model.predict_proba(X_scaled)[:, 1]
+    df["alert"] = (df["score"] >= threshold).astype(int)
 
-    feature_columns = metadata["feature_columns"]
+    df.to_csv(output_path, index=False)
 
-    threshold = metadata["optimal_threshold"]
-
-    new_data = pd.read_csv(input_path)
-
-    missing_columns = [
-        col for col in feature_columns
-        if col not in new_data.columns
-    ]
-
-    if missing_columns:
-        raise ValueError(
-            f"Missing input columns: {missing_columns}"
-        )
-
-    if "row_number" not in new_data.columns:
-
-        new_data.insert(
-            0,
-            "row_number",
-            range(1, len(new_data) + 1)
-        )
-
-    scores = model.predict_proba(
-        new_data[feature_columns]
-    )[:, 1]
-
-    result_df = new_data[
-        ["row_number", "Time", "Amount"]
-    ].copy()
-
-    result_df["score"] = scores
-
-    result_df["predicted_class"] = (
-        result_df["score"] >= threshold
-    ).astype(int)
-
-    result_df["threshold_used"] = threshold
-
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    result_df.to_csv(
-        output_path,
-        index=False
-    )
-
-    print("New transaction scoring completed.")
-
-    print("Total Transactions:", len(result_df))
-
-    print(
-        "Flagged Transactions:",
-        result_df["predicted_class"].sum()
-    )
-
-    return result_df
+    print("Transactions scored:", len(df))
+    print("Threshold used:", threshold)
+    print("Alerts raised:", df["alert"].sum())
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Score new transactions with the final model")
+    parser.add_argument("--input", required=True, help="csv file with Time, V1 to V28 and Amount")
+    parser.add_argument("--output", required=True, help="csv file where scores and alerts are saved")
+    args = parser.parse_args()
 
-    input_file = BASE_DIR / "data/new_transactions.csv"
-
-    output_file = BASE_DIR / "data/predictions/new_transaction_scores.csv"
-
-    result = score_transactions(
-        input_file,
-        output_file
-    )
-
-    print(result.head())
+    score_transactions(args.input, args.output)

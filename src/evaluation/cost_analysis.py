@@ -1,115 +1,61 @@
 import numpy as np
 import pandas as pd
 
-from sklearn.metrics import precision_score, recall_score
 
-
-def calculate_threshold_metrics(
-    y_true,
-    scores,
-    amounts,
-    thresholds,
-    review_cost
-):
-
+def cost_table(y_true, scores, amounts, thresholds, cost_per_alert):
     y_true = np.asarray(y_true)
     scores = np.asarray(scores)
     amounts = np.asarray(amounts)
 
-    if not (len(y_true) == len(scores) == len(amounts)):
-        raise ValueError(
-            "Labels, scores and amounts must have equal lengths."
-        )
+    rows = []
 
-    results = []
+    # loss if there is no model, every fraud is missed
+    no_model_loss = amounts[y_true == 1].sum()
 
-    baseline_cost = amounts[y_true == 1].sum()
+    for t in thresholds:
+        alert = scores >= t
 
-    for threshold in thresholds:
+        tp = (alert & (y_true == 1)).sum()
+        fp = (alert & (y_true == 0)).sum()
+        fn = ((~alert) & (y_true == 1)).sum()
+        tn = ((~alert) & (y_true == 0)).sum()
 
-        predictions = (
-            scores >= threshold
-        ).astype(int)
+        alerts = alert.sum()
+        fraud_caught = amounts[alert & (y_true == 1)].sum()
+        missed_amount = amounts[(~alert) & (y_true == 1)].sum()
 
-        tp = (
-            (predictions == 1) &
-            (y_true == 1)
-        ).sum()
+        total_cost = alerts * cost_per_alert + missed_amount
+        net_savings = no_model_loss - total_cost
 
-        fp = (
-            (predictions == 1) &
-            (y_true == 0)
-        ).sum()
+        if alerts > 0:
+            precision = tp / alerts
+        else:
+            precision = 0
 
-        fn = (
-            (predictions == 0) &
-            (y_true == 1)
-        ).sum()
+        if (tp + fn) > 0:
+            recall = tp / (tp + fn)
+        else:
+            recall = 0
 
-        alerts = predictions.sum()
-
-        fraud_caught = amounts[
-            (predictions == 1) &
-            (y_true == 1)
-        ].sum()
-
-        missed_amount = amounts[
-            (predictions == 0) &
-            (y_true == 1)
-        ].sum()
-
-        total_review_cost = alerts * review_cost
-
-        total_cost = (
-            total_review_cost +
-            missed_amount
-        )
-
-        net_savings = baseline_cost - total_cost
-
-        precision = precision_score(
-            y_true,
-            predictions,
-            zero_division=0
-        )
-
-        recall = recall_score(
-            y_true,
-            predictions,
-            zero_division=0
-        )
-
-        results.append({
-            "Threshold": threshold,
+        rows.append({
+            "Threshold": t,
             "Alerts": alerts,
-            "True_Positives": tp,
-            "False_Positives": fp,
-            "Missed_Frauds": fn,
+            "TP": tp,
+            "FP": fp,
+            "FN": fn,
+            "TN": tn,
             "Precision": precision,
             "Recall": recall,
-            "Fraud_Amount_Caught": fraud_caught,
-            "Missed_Fraud_Amount": missed_amount,
-            "Review_Cost": total_review_cost,
+            "Fraud_Caught": fraud_caught,
+            "Missed_Amount": missed_amount,
             "Total_Cost": total_cost,
             "Net_Savings": net_savings
         })
 
-    return pd.DataFrame(results)
+    return pd.DataFrame(rows)
 
 
-def find_best_threshold(threshold_results):
-
-    if threshold_results.empty:
-        raise ValueError(
-            "Threshold results are empty."
-        )
-
-    best_position = threshold_results[
-        "Total_Cost"
-    ].idxmin()
-
-    best_result = threshold_results.loc[
-        best_position
-    ]
-
-    return best_result
+def choose_threshold(cost_df):
+    # threshold with the minimum total cost
+    best_index = cost_df["Total_Cost"].idxmin()
+    return cost_df.loc[best_index, "Threshold"]

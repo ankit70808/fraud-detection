@@ -1,12 +1,22 @@
+myenv/
 .venv/
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .pytest_cache/
-.env
-data/raw/*
-data/processed/*.csv
-data/predictions/*.csv
-models/*.joblib
-reports/*.csv
 .vscode/
+.env
+
+# data: only the small demo file is kept in the repo
+data/*
+!data/sample_transactions.csv
+
+# trained model files
+models/*.joblib
+
+# big prediction file, train.py creates it again
+reports/cc_pred.csv
+
+# files made by running the code
+scored.csv
+*_scored.csv
