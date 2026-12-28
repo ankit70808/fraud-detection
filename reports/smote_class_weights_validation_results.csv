@@ -1,0 +1,9 @@
+Strategy,Features,Model,Validation_AP,Validation_ROC_AUC
+SMOTE + Class Weights,With Time,Gradient Boosting,0.8836345695249402,0.9750856025151384
+SMOTE + Class Weights,Without Time,Gradient Boosting,0.8785058663350199,0.9752786471253442
+SMOTE + Class Weights,Without Time,XGBoost,0.8688748959687852,0.9739633898783782
+SMOTE + Class Weights,With Time,XGBoost,0.863840833962481,0.9766793472688508
+SMOTE + Class Weights,With Time,Random Forest,0.8591771051711448,0.9678861464953202
+SMOTE + Class Weights,Without Time,Random Forest,0.8588524882947028,0.9689533376624402
+SMOTE + Class Weights,With Time,Logistic Regression,0.789041061346605,0.978913538173445
+SMOTE + Class Weights,Without Time,Logistic Regression,0.7885765194688957,0.9796398027940391

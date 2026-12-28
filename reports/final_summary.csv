@@ -1,0 +1,2 @@
+Strategy,Model,Features,Review_Cost,Threshold,Test_AP,Test_AP_CI_Low,Test_AP_CI_High,Test_ROC_AUC,Test_Recall_at_90_Precision,Test_Alerts,Test_TP,Test_FP,Test_FN,Test_Precision,Test_Recall,No_Model_Loss,Money_Saved
+SMOTE Only,XGBoost,With Time,5.0,0.11,0.8247375465205307,0.7496850220618362,0.8972610859402831,0.9668619218873825,0.7894736842105263,160.0,80.0,80.0,15.0,0.5,0.8421052631578947,14766.310000000001,11358.760000000002

@@ -1,0 +1,2 @@
+Strategy,Best_Model,Features,CV_Mean_AP,CV_AP_Std,CV_Mean_ROC_AUC,Validation_AP,Validation_ROC_AUC,Validation_Recall_at_90_Precision
+SMOTE + Class Weights,Gradient Boosting,Without Time,0.8294818800141556,0.07501373454802589,0.9791843666588251,0.8785058663350199,0.9752786471253442,0.851063829787234
